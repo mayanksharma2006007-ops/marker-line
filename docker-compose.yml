@@ -1,0 +1,71 @@
+# InfluxDB 2 (time-series database), Grafana (dashboard) and the HMI/simulator.
+# Start everything:  docker compose up -d --build
+# HMI      http://localhost:5000
+# Grafana  http://localhost:3000   (dashboard "Ink marker line")
+# InfluxDB http://localhost:8086
+services:
+  influxdb:
+    image: influxdb:2.7
+    container_name: marker-influxdb
+    restart: unless-stopped
+    environment:
+      DOCKER_INFLUXDB_INIT_MODE: setup
+      DOCKER_INFLUXDB_INIT_USERNAME: ${INFLUX_ADMIN_USER:-admin}
+      DOCKER_INFLUXDB_INIT_PASSWORD: ${INFLUX_ADMIN_PASSWORD:?set INFLUX_ADMIN_PASSWORD in .env}
+      DOCKER_INFLUXDB_INIT_ORG: ${INFLUX_ORG:-srh}
+      DOCKER_INFLUXDB_INIT_BUCKET: ${INFLUX_BUCKET:-production}
+      DOCKER_INFLUXDB_INIT_RETENTION: 30d
+      DOCKER_INFLUXDB_INIT_ADMIN_TOKEN: ${INFLUX_TOKEN:?set INFLUX_TOKEN in .env}
+    ports:
+      - "127.0.0.1:8086:8086"
+    volumes:
+      - influxdb-data:/var/lib/influxdb2
+    healthcheck:
+      test: ["CMD", "influx", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  grafana:
+    image: grafana/grafana:11.3.0
+    container_name: marker-grafana
+    restart: unless-stopped
+    depends_on:
+      influxdb:
+        condition: service_healthy
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}
+      GF_AUTH_ANONYMOUS_ENABLED: "true"          # read-only viewing for the shop floor
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/marker_line.json
+      INFLUX_TOKEN: ${INFLUX_TOKEN}
+      INFLUX_ORG: ${INFLUX_ORG:-srh}
+      INFLUX_BUCKET: ${INFLUX_BUCKET:-production}
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+
+  hmi:
+    build: .
+    container_name: marker-hmi
+    restart: unless-stopped
+    depends_on:
+      influxdb:
+        condition: service_healthy
+    environment:
+      INFLUX_URL: http://influxdb:8086
+      INFLUX_TOKEN: ${INFLUX_TOKEN}
+      INFLUX_ORG: ${INFLUX_ORG:-srh}
+      INFLUX_BUCKET: ${INFLUX_BUCKET:-production}
+      GRAFANA_PUBLIC_URL: http://localhost:3000/d/marker-line/ink-marker-line
+      HOST: 0.0.0.0
+    ports:
+      - "127.0.0.1:5000:5000"
+
+volumes:
+  influxdb-data:
+  grafana-data:
