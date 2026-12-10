@@ -1,0 +1,48 @@
+body {
+  font-family: Arial, Helvetica, sans-serif;
+  line-height: 1.6;
+  color: #222;
+  background: #f7f7f7;
+  margin: 0;
+}
+
+main {
+  max-width: 820px;
+  margin: 0 auto;
+  padding: 30px 20px 50px;
+  background: #fff;
+}
+
+h1 {
+  margin-bottom: 0;
+}
+
+.sub {
+  color: #666;
+  margin-top: 4px;
+}
+
+h2 {
+  margin-top: 32px;
+  border-bottom: 1px solid #ddd;
+  padding-bottom: 4px;
+}
+
+figure {
+  margin: 20px 0;
+}
+
+img {
+  max-width: 100%;
+  height: auto;
+  border: 1px solid #ccc;
+}
+
+figcaption {
+  font-size: 14px;
+  color: #666;
+}
+
+a {
+  color: #0645ad;
+}

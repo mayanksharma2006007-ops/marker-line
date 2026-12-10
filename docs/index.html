@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ink Marker Production Line</title>
+  <meta name="description" content="Advanced Programming project: a simulated ink marker production line in Python with an HMI, InfluxDB and Grafana.">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main>
+    <h1>Ink Marker Production Line</h1>
+    <p class="sub">Advanced Programming project, SRH University. Mayank Sharma.</p>
+
+    <h2>About the project</h2>
+    <p>This project is a simulation of a production line for felt-tip ink markers, written in Python. The line assembles the four parts of a marker (body, ink reservoir, felt tip and cap) and checks every unit. When a marker is defective, the program records which station rejected it, a defect code and the reason, for example "fill volume 2.14 ml is above the upper limit 2.10 ml".</p>
+
+    <h2>The production line</h2>
+    <p>The line has five stations: body feed and inspection, ink filling, tip insertion, cap fitting and a final quality check with a write test and a leak test. The operator controls it from a web HMI with Start, Stop, Reset and an emergency stop. The HMI shows the machine state, the faults (jam, motor over-temperature, empty ink tank) and a list of rejected markers with the reasons.</p>
+    <figure>
+      <img src="img/hmi.jpg" alt="HMI of the ink marker line with the control buttons, the five stations and the counters" width="1440" height="900">
+      <figcaption>The HMI while the line is running.</figcaption>
+    </figure>
+
+    <h2>Data and dashboard</h2>
+    <p>Every second the program writes the machine state, temperatures and counters to InfluxDB, and each finished marker is stored with its result. A Grafana dashboard reads this data and shows the state, parts produced, yield, motor temperature and defects by cause.</p>
+    <figure>
+      <img src="img/grafana.jpg" alt="Grafana dashboard with machine state, counters, yield and temperature charts" width="1440" height="900">
+      <figcaption>The Grafana dashboard.</figcaption>
+    </figure>
+
+    <h2>Tools</h2>
+    <p>The code is stored on GitHub with git, and this page is hosted with GitHub Pages. Docker Compose starts InfluxDB, Grafana and the HMI with one command, and the code is tested with pytest. The source code and a guide to run it are in the repository: <a href="https://github.com/mayanksharma2006007-ops/marker-line">github.com/mayanksharma2006007-ops/marker-line</a>.</p>
+  </main>
+</body>
+</html>
