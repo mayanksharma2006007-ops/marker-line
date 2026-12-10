@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#dfe2e5">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='3' y='12' width='20' height='8' rx='2' fill='%231f4e8c'/%3E%3Cpath d='M23 13h3l4 3-4 3h-3z' fill='%231f4e8c'/%3E%3C/svg%3E">
+  <title>Ink marker line · HMI</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='hmi.css') }}">
+</head>
+<body>
+<a class="skip" href="#main">Skip to the line overview</a>
+
+<header class="topbar">
+  <div class="brand">
+    <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><rect x="5" y="13" width="18" height="6" rx="1.5"/><path d="M23 14h3l3 2-3 2h-3z"/><rect x="2" y="13" width="5" height="6" rx="1"/></svg>
+    <div>
+      <h1>Ink marker assembly line</h1>
+      <p class="sub">Line 1 · 5 stations · operator screen</p>
+    </div>
+  </div>
+  <div class="state-pill" id="statePill" data-state="IDLE" role="status" aria-live="polite">
+    <span class="dot" aria-hidden="true"></span><span id="stateText">IDLE</span>
+  </div>
+  <div class="meta">
+    <span class="db" id="dbStatus" data-db="off" title="InfluxDB connection">InfluxDB <b>…</b></span>
+    <a class="link-btn" href="{{ grafana_url }}" target="_blank" rel="noopener">Grafana dashboard</a>
+    <time id="clock" class="clock">--:--:--</time>
+  </div>
+</header>
+
+<div class="banner banner-fault" id="faultBanner" role="alert" hidden>
+  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 1 21h22L12 2zm0 6 1 7h-2l1-7zm0 9.2a1.3 1.3 0 1 1 0 2.6 1.3 1.3 0 0 1 0-2.6z"/></svg>
+  <div><strong id="faultTitle">Fault</strong><span id="faultMsg"></span></div>
+  <span class="banner-hint" id="faultHint"></span>
+</div>
+<div class="banner banner-warn" id="warnBanner" hidden></div>
+
+<div class="layout">
+  <aside class="controls" aria-label="Machine controls">
+    <section class="panel">
+      <h2>Operation</h2>
+      <div class="btn-grid">
+        <button class="btn btn-start" id="btnStart" data-cmd="start">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg>Start</button>
+        <button class="btn btn-stop" id="btnStop" data-cmd="stop">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1"/></svg>Stop</button>
+        <button class="btn btn-reset" id="btnReset" data-cmd="reset">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5V2L7 6l5 4V7a5 5 0 1 1-5 5H5a7 7 0 1 0 7-7z"/></svg>Reset</button>
+      </div>
+      <button class="estop" id="btnEstop" data-cmd="estop" aria-label="Emergency stop">
+        <span aria-hidden="true">E-STOP</span></button>
+      <p class="hint" id="cmdHint">Start runs the line. Stop holds parts in place. Reset clears a fault, or clears the counters for a new batch.</p>
+    </section>
+
+    <section class="panel">
+      <h2>Speed</h2>
+      <label class="field" for="speed">Cycle time <output id="speedOut" for="speed">1.00 s</output></label>
+      <input type="range" id="speed" name="cycle_time" min="0.2" max="3" step="0.1" value="1">
+      <p class="hint"><span id="speedRate">60</span> markers per minute. Faster cycles heat the motor.</p>
+    </section>
+
+    <section class="panel">
+      <h2>Ink supply</h2>
+      <div class="gauge" aria-hidden="true"><div class="gauge-fill" id="inkFill"></div></div>
+      <p class="readout"><span id="inkLevel">100.0</span> % of 1 000 ml tank</p>
+      <button class="btn btn-plain" data-cmd="refill">Refill ink tank</button>
+    </section>
+
+    <section class="panel">
+      <h2>Simulate a disturbance</h2>
+      <label class="field" for="disturbance">Disturbance</label>
+      <select id="disturbance" name="disturbance">
+        <option value="jam">Tip press jam at S3 (fault)</option>
+        <option value="fan">Cooling fan failure (overheat)</option>
+        <option value="heater">Ink heater stuck on (fill defects)</option>
+        <option value="ink_low">Ink tank leak (ink empty)</option>
+      </select>
+      <button class="btn btn-plain" id="btnInject">Inject disturbance</button>
+    </section>
+  </aside>
+
+  <main id="main" class="main">
+    <section class="panel mimic-panel" aria-labelledby="mimicTitle">
+      <div class="panel-head">
+        <h2 id="mimicTitle">Line overview</h2>
+        <p class="hint">Parts move left to right one station per cycle. A red station has just rejected a marker.</p>
+      </div>
+      <div class="mimic" id="mimic"></div>
+    </section>
+
+    <section class="kpis" aria-label="Production counters">
+      <div class="kpi"><span class="kpi-label">Produced</span><span class="kpi-val" id="kProduced">0</span></div>
+      <div class="kpi"><span class="kpi-label">Good</span><span class="kpi-val" id="kGood">0</span></div>
+      <div class="kpi kpi-bad"><span class="kpi-label">Defective</span><span class="kpi-val" id="kDefective">0</span></div>
+      <div class="kpi"><span class="kpi-label">Yield</span><span class="kpi-val"><span id="kYield">100.0</span><small>%</small></span></div>
+      <div class="kpi"><span class="kpi-label">Rate</span><span class="kpi-val"><span id="kRate">0</span><small>/min</small></span></div>
+      <div class="kpi"><span class="kpi-label">Motor</span><span class="kpi-val"><span id="kMotor">0.0</span><small>°C</small></span></div>
+      <div class="kpi"><span class="kpi-label">Ink</span><span class="kpi-val"><span id="kInk">0.0</span><small>°C</small></span></div>
+    </section>
+
+    <section class="panel trend-panel" aria-labelledby="trendTitle">
+      <div class="panel-head">
+        <h2 id="trendTitle">Motor temperature, last 3 minutes</h2>
+        <p class="legend"><span class="sw sw-temp"></span>Motor <span class="sw sw-warn"></span>Warning 60 °C <span class="sw sw-trip"></span>Trip 75 °C</p>
+      </div>
+      <canvas id="trend" height="140" role="img" aria-label="Line chart of motor temperature"></canvas>
+    </section>
+
+    <section class="panel tabs-panel">
+      <div class="tabs" role="tablist" aria-label="Details">
+        <button role="tab" id="tab-defects" aria-controls="pane-defects" aria-selected="true">Defects <span class="count" id="cDefects">0</span></button>
+        <button role="tab" id="tab-events" aria-controls="pane-events" aria-selected="false">Alarms and events</button>
+        <button role="tab" id="tab-quality" aria-controls="pane-quality" aria-selected="false">Quality</button>
+        <button role="tab" id="tab-maint" aria-controls="pane-maint" aria-selected="false">Maintenance <span class="count" id="cWo">0</span></button>
+      </div>
+
+      <div class="pane" role="tabpanel" id="pane-defects" aria-labelledby="tab-defects">
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Time</th><th>Serial</th><th>Station</th><th>Code</th><th>Why it was rejected</th></tr></thead>
+            <tbody id="defectRows"></tbody>
+          </table>
+        </div>
+        <p class="empty" id="defectEmpty">No defective markers yet. Rejected parts appear here with the reason.</p>
+      </div>
+
+      <div class="pane" role="tabpanel" id="pane-events" aria-labelledby="tab-events" hidden>
+        <ul class="events" id="eventList"></ul>
+      </div>
+
+      <div class="pane" role="tabpanel" id="pane-quality" aria-labelledby="tab-quality" hidden>
+        <div class="q-grid">
+          <div>
+            <h3>Defects by cause (Pareto)</h3>
+            <div id="pareto" class="pareto"></div>
+            <p class="empty" id="paretoEmpty">No defects recorded in this batch.</p>
+          </div>
+          <div>
+            <h3>Process capability</h3>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Parameter</th><th class="num">n</th><th class="num">Mean</th><th class="num">Std dev</th><th class="num">Limits</th><th class="num">Cpk</th></tr></thead>
+                <tbody id="capRows"></tbody>
+              </table>
+            </div>
+            <p class="hint">Cpk is shown after 30 parts. 1.33 or more is capable, below 1.0 needs action.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="pane" role="tabpanel" id="pane-maint" aria-labelledby="tab-maint" hidden>
+        <div class="m-stats">
+          <span>Faults <b id="mFaults">0</b></span>
+          <span>MTBF <b id="mMtbf">–</b></span>
+          <span>MTTR <b id="mMttr">–</b></span>
+        </div>
+        <div class="pm" id="pmBars"></div>
+        <h3>Work orders</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>#</th><th>Station</th><th>Type</th><th>Description</th><th>Status</th><th><span class="sr">Action</span></th></tr></thead>
+            <tbody id="woRows"></tbody>
+          </table>
+        </div>
+        <p class="empty" id="woEmpty">No work orders. Preventive orders open when a station reaches its service interval.</p>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<dialog id="confirmReset" aria-labelledby="crTitle">
+  <form method="dialog">
+    <h2 id="crTitle">Clear the counters?</h2>
+    <p>Reset with no active fault starts a new batch: produced, good and defective counts and the defect log go back to zero. The data already sent to InfluxDB is kept.</p>
+    <div class="dlg-actions">
+      <button value="cancel" class="btn btn-plain">Keep counters</button>
+      <button value="ok" class="btn btn-reset">Clear counters</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="{{ url_for('static', filename='hmi.js') }}"></script>
+</body>
+</html>
